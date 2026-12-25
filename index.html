@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Snowboard Dev · Playtest</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#121831;color:white;text-align:center;font:600 17px/1.35 Fredoka,system-ui;min-height:100svh;display:grid;place-items:center}
+main{width:min(94%,450px);padding:24px 6px}
+small{color:#78efd7;letter-spacing:.12em;font-size:13px}
+h1{font:700 clamp(35px,11.8vw,58px)/.92 'Pixelify Sans',monospace;margin:20px 0 18px;text-shadow:3px 3px #e33a7d,6px 6px #127788}
+span{color:#ffd04b}p{margin:12px auto 22px;text-wrap:balance}
+img{display:block;width:88%;margin:auto;image-rendering:pixelated}
+section{background:#eff5ff;padding:16px;border-radius:18px;box-shadow:0 6px #67759c;color:#171d38}
+a{color:inherit}section a,button{display:block;padding:13px 4px;margin-bottom:13px;border:3px solid #171d38;box-shadow:0 4px #171d38;border-radius:13px;text-decoration:none;font-size:18px}
+section a:first-child,button{background:#ff8336;font-size:22px}section a:nth-of-type(2){background:#ffcf48}section a:active{transform:translateY(3px);box-shadow:none}
+section p,footer{font-size:15px}section p{margin:0 0 16px}footer{margin-top:23px;color:#c3d0f1;text-wrap:balance}footer a{display:inline-block;padding:14px}
+[hidden]{display:none!important}
+button,input{width:100%;font:inherit;color:inherit;cursor:pointer}
+input[type=password]{margin:7px 0 10px;padding:12px;border:2px solid;border-radius:10px;cursor:text}
+input[type=checkbox]{width:19px;height:19px;vertical-align:middle;accent-color:#171d38}
+button{margin:14px 0 0}#status{margin:8px 0 0;color:#982144}#status:empty{display:none}
+#forget{background:none;border:0;box-shadow:none;text-decoration:underline;font-size:15px;padding:6px;margin:0}
+iframe{position:fixed;inset:0;width:100%;height:100%;border:none;background:#121831}
+</style>
+<main>
+<small>PRIVATE PLAYTEST &nbsp; / &nbsp; V0.9.51</small>
+<h1>SNOWBOARD<br><span>DEV</span></h1>
+<p>Start a snowboard brand in your garage.<br>Build a board that wins Olympic gold.</p>
+<img src="crew.png" alt="">
+
+<section>
+<form id="gate">
+<label for="pass">Playtester password</label>
+<input id="pass" type="password" autocomplete="current-password" required>
+<label><input type="checkbox" id="remember"> Remember this device</label>
+<button id="unlock">Unlock the garage</button>
+</form>
+<div id="links" hidden>
+<a href="#play" id="play">▶ &nbsp; Play in browser</a>
+<p>On iPhone or iPad? Play right here in Safari.</p>
+<a href="#" id="apk" download="Snowboard-Dev.apk">Download Android APK</a>
+<a href="#" id="html" download="Snowboard-Dev.html">Download offline HTML</a>
+<button id="forget">Lock and forget this device</button>
+</div>
+<p id="status" role="status"></p>
+</section>
+<footer>Your browser and Android app save separately.<br>
+<a href="https://github.com/NeverNotGlow/snowboard-playtest/issues/new">Report a bug on GitHub</a></footer>
+</main>
+<script>
+const $=id=>document.getElementById(id), meta={"salt": "FaqniUd6Qvh70jqZogN6mA==", "rounds": 1200000, "check": {"iv": "AOd9HM5cyebq1buw", "data": "lienLBG7v8a7h73e2Gf68mNUBK8yVw=="}, "html": {"iv": "YkK/7cmCeJnGsyAa", "file": "html-d709498d08285a03.bin"}, "apk": {"iv": "p330VeSGLLkM095L", "file": "apk-355fb9ed84208119.bin"}};
+const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const statusText=s=>$('status').textContent=s;
+let key,game,frame;
+function vault(mode,value){
+  return new Promise((resolve,reject)=>{
+    const req=indexedDB.open('snowboard-playtest-v1',1);
+    req.onerror=()=>reject(req.error);
+    req.onupgradeneeded=()=>req.result.createObjectStore('keys');
+    req.onsuccess=()=>{
+      const db=req.result,tx=db.transaction('keys','readwrite'),store=tx.objectStore('keys');
+      const op=mode==='save'?store.put(value,'tester'):mode==='clear'?store.delete('tester'):store.get('tester');
+      tx.oncomplete=()=>{db.close();resolve(op.result)};
+      tx.onabort=()=>{db.close();reject(tx.error)};
+    };
+  });
+}
+async function decrypt(part){
+  const r=await fetch(meta[part].file);
+  if(!r.ok)throw Error('Download failed. Check your connection and try again.');
+  return crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(meta[part].iv)},key,await r.arrayBuffer());
+}
+async function openGate(saved){
+  $('unlock').disabled=true;
+  statusText('Checking password…');
+  try{
+    const base=saved||await crypto.subtle.importKey('raw',new TextEncoder().encode($('pass').value),'PBKDF2',false,['deriveKey']);
+    key=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:bytes(meta.salt),iterations:meta.rounds},base,{name:'AES-GCM',length:256},false,['decrypt']);
+    await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(meta.check.iv)},key,bytes(meta.check.data));
+    $('pass').value='';
+    if(!saved&&$('remember').checked)await vault('save',base).catch(()=>{$('remember').checked=false});
+    statusText('Opening the garage…');
+    game=await decrypt('html');
+    $('html').href=URL.createObjectURL(new Blob([game],{type:'text/html'}));
+    $('gate').hidden=true;$('links').hidden=false;statusText('');
+  }catch(e){
+    if(saved&&e.name==='OperationError')await vault('clear').catch(()=>{});
+    statusText(e.name==='OperationError'?'Check your password and try again.':'Couldn’t load the build. Refresh and try again.');
+  }finally{$('unlock').disabled=false}
+}
+$('gate').onsubmit=e=>{e.preventDefault();if(!$('unlock').disabled)openGate()};
+$('apk').onclick=async e=>{
+  if($('apk').hasAttribute('data-ready'))return;
+  e.preventDefault();
+  if($('apk').dataset.busy)return;
+  $('apk').dataset.busy='1';statusText('Preparing Android download…');
+  try{
+    const data=await decrypt('apk');
+    $('apk').href=URL.createObjectURL(new Blob([data],{type:'application/vnd.android.package-archive'}));
+    $('apk').dataset.ready='1';statusText('');$('apk').click();
+  }catch{statusText('Download failed. Try again.')}
+  finally{delete $('apk').dataset.busy}
+};
+$('play').onclick=e=>{
+  e.preventDefault();
+  frame=document.createElement('iframe');frame.title='Snowboard Dev';frame.allowFullscreen=true;
+  frame.srcdoc=new TextDecoder().decode(game);
+  history.pushState(null,'','#play');
+  document.querySelector('main').hidden=true;document.body.append(frame);
+};
+onpopstate=()=>{frame?.remove();document.querySelector('main').hidden=false};
+$('forget').onclick=async()=>{
+  try{await vault('clear')}catch{if(!confirm('Could not clear saved access. Lock this page anyway?'))return}
+  location.reload()
+};
+$('unlock').disabled=true;
+vault('read').then(saved=>saved?openGate(saved):null).catch(()=>{}).finally(()=>{$('unlock').disabled=false});
+</script>
+</html>
